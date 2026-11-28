@@ -35,3 +35,6 @@ Same-origin Flask API, short Psycopg connections to Neon pooled endpoint, Postgr
 
 ## Required migration inputs
 Privately recovered full deployed C2 source (all `.gs`, HTML and manifest files, including setup, inventory ledger, stock, work order, pricing, revision, packing/approval, audit and permission modules), sanitized backend workbook header/sample data, and report acceptance cases. Do not share passwords or live customer records unnecessarily. No existing production DB schema has been altered by this package.
+
+## Native C2 operational test branch (010–012)
+This branch adds native stage updates and serialized fabrication Packing, partial/complete dispatch with reversal, and allocated Stock In batch receipts. Existing schema retained. See [copy-paste Neon/Vercel handover](database/NEON_COPY_PASTE_010_012.md). This is not an exact UI or complete C2 migration. SQL/live tests pending; no production promotion.
