@@ -6,7 +6,7 @@ from backend.db import db
 from backend.auth import login, authorize, digest
 from backend.c2_read import products, dashboard
 from backend import workspace as ws
-from backend import wo_import, status_workflow
+from backend import wo_import, status_workflow, tracker
 from backend.workspace_ui import HTML as WORKSPACE_HTML
 from psycopg.errors import RaiseException
 from backend.reports import collect, workbook, LABELS, route_access
@@ -149,6 +149,19 @@ def status_change():
     with db() as c:
         _,grants=authorize(c,token())
         return jsonify(status_workflow.status_write(c,token(),grants,request.get_json()))
+
+@app.get('/api/c2/tracker')
+def tracker_read():
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(tracker.read(c,token(),grants,request.args))
+
+@app.post('/api/c2/tracker')
+def tracker_write():
+    request.max_content_length=400_000
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(tracker.write(c,token(),grants,request.get_json()))
 
 @app.get('/api/c2/me')
 def workspace_me():
