@@ -14,9 +14,9 @@ This branch retains the existing normalized public schema and Python/Vercel arch
 - [ ] Selected-line updates, no mixed-route access, stale concurrent stage update rejected.
 - [ ] Hold/Cancel guard and approval race, no writes after approved lock.
 - [ ] Packing all remaining serialized units, duplicate serial rollback (including across lines), over-receipt and stale stamp.
-- [ ] Nonzero cost authorization, no cost in tracker response, report/stock balance reconciliation.
+- [ ] Stock In Edit required for Packing, nonzero cost authorization, no cost in tracker response, report/stock balance reconciliation.
 - [ ] Fabrication Dispatch before Packing blocked; stage after completed Packing permitted.
 - [ ] Native PostgreSQL transaction tests, browser tests, performance testing.
 
 ## Still pending
-Original full HTML/popup/filter/calendar parity, V2+ Work Order saves/withdrawals, allocated Bought Out receipts and edits/archives, Stock Out/dispatch reversals, receipt reversal, Pricing and sales targets, operational reports/import, PDF, email and profile, migration from real workbook and end-to-end security/load tests. Do not claim complete parity or deploy commercially on a test plan.
+Original full HTML/popup/filter/calendar parity, V2+ Work Order saves/withdrawals, allocated Bought Out receipts and edits/archives, Stock Out editing (create/reversal added in 011; unverified), receipt reversal, Pricing and sales targets, operational reports/import, PDF, email and profile, migration from real workbook and end-to-end security/load tests. Do not claim complete parity or deploy commercially on a test plan.

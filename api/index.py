@@ -6,7 +6,7 @@ from backend.db import db
 from backend.auth import login, authorize, digest
 from backend.c2_read import products, dashboard
 from backend import workspace as ws
-from backend import wo_import, status_workflow, tracker
+from backend import wo_import, status_workflow, tracker, dispatch
 from backend.workspace_ui import HTML as WORKSPACE_HTML
 from psycopg.errors import RaiseException
 from backend.reports import collect, workbook, LABELS, route_access
@@ -162,6 +162,18 @@ def tracker_write():
     with db() as c:
         _,grants=authorize(c,token())
         return jsonify(tracker.write(c,token(),grants,request.get_json()))
+
+@app.get('/api/c2/dispatch')
+def dispatch_read():
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(dispatch.read(c,token(),grants,request.args))
+
+@app.post('/api/c2/dispatch')
+def dispatch_write():
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(dispatch.write(c,token(),grants,request.get_json()))
 
 @app.get('/api/c2/me')
 def workspace_me():

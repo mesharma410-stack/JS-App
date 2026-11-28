@@ -22,11 +22,11 @@ def require_admin(cur,username,grants):
 
 def capabilities(cur,username,grants):
     routes=[r for r in ('Bought Out','Fabrication') if can(grants,'Route: '+r)]
-    cur.execute("SELECT to_regprocedure('public.c2_save_new_wo(text,jsonb)') IS NOT NULL AS ready, to_regprocedure('public.c2_status_write(text,text,text,text,text,text)') IS NOT NULL AS status_ready, to_regprocedure('public.c2_tracker_write(text,jsonb)') IS NOT NULL AS tracker_ready")
+    cur.execute("SELECT to_regprocedure('public.c2_save_new_wo(text,jsonb)') IS NOT NULL AS ready, to_regprocedure('public.c2_status_write(text,text,text,text,text,text)') IS NOT NULL AS status_ready, to_regprocedure('public.c2_tracker_write(text,jsonb)') IS NOT NULL AS tracker_ready, to_regprocedure('public.c2_dispatch_write(text,jsonb)') IS NOT NULL AS dispatch_ready")
     readiness=cur.fetchone()
     wo_ready=readiness['ready']
     return {'username':username,'grants':grants,'admin':admin_allowed(cur,username,grants),'woSave':wo_ready,'statusReady':readiness['status_ready'],
-            'trackerReady':readiness['tracker_ready'],'routes':routes,'permissions':PERMISSIONS}
+            'trackerReady':readiness['tracker_ready'],'dispatchReady':readiness['dispatch_ready'],'routes':routes,'permissions':PERMISSIONS}
 
 def text(data,key,limit=100,required=False):
     v=data.get(key,'')
@@ -140,7 +140,7 @@ QUERIES={
       FROM stock_receipts r LEFT JOIN products p ON p.product_id=r.product_id
       LEFT JOIN work_orders w ON w.work_order_id=r.work_order_id
       WHERE r.active AND r.entry_type=ANY(%s) AND r.stock_in_id>%s""","r.stock_in_id","concat_ws(' ',r.stock_in_id,coalesce(r.equipment_name,p.equipment_name,''),coalesce(r.model,p.model,''),w.work_order_number,r.receipt_location)",'r.purchase_date'),
- 'Stock Out':("""SELECT u.unit_id AS id,d.stock_out_id AS "Dispatch ID",d.dispatch_date AS "Date",d.location AS "Location",
+ 'Stock Out':("""SELECT u.unit_id AS id,d.row_version::text AS "dispatchVersion",d.stock_out_id AS "Dispatch ID",d.dispatch_date AS "Date",d.location AS "Location",
       w.work_order_number AS "Work Order",coalesce(r.equipment_name,p.equipment_name,'') AS "Equipment",u.serial AS "Serial",r.entry_type AS "Route"
       FROM dispatch_units du JOIN dispatches d ON d.stock_out_id=du.stock_out_id
       JOIN stock_units u ON u.unit_id=du.unit_id JOIN stock_receipts r ON r.stock_in_id=u.stock_in_id
