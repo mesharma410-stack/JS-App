@@ -74,6 +74,7 @@ BEGIN
  PERFORM public.c2_lock_open_order(w.work_order_id);
  packing:=route='Fabrication' AND stage_name='Packing';
  IF packing THEN
+   PERFORM public.c2_require_edit(actor,'Stock In');
    IF jsonb_array_length(p_data->'items')>60 THEN RAISE EXCEPTION 'C2: Maximum 60 packing rows'; END IF;
    location_name:=p_data->>'location';
    IF location_name IS NULL OR location_name NOT IN ('Bapu Nagar warehouse','Bakrol warehouse','Bapu Nagar showroom') THEN RAISE EXCEPTION 'C2: Choose a warehouse'; END IF;
