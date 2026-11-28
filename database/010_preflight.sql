@@ -6,4 +6,6 @@ SELECT current_database() AS database_name,
  to_regprocedure('public.c2_tracker_read(text,text,text)') IS NOT NULL AS tracker_read_010,
  to_regprocedure('public.c2_tracker_write(text,jsonb)') IS NOT NULL AS tracker_write_010,
  to_regprocedure('public.c2_dispatch_candidates(text,text,text)') IS NOT NULL AS dispatch_read_011,
- to_regprocedure('public.c2_dispatch_write(text,jsonb)') IS NOT NULL AS dispatch_write_011;
+ to_regprocedure('public.c2_dispatch_write(text,jsonb)') IS NOT NULL AS dispatch_write_011,
+ to_regprocedure('public.c2_receipt_candidates(text,text,text)') IS NOT NULL AS receipt_read_012,
+ to_regprocedure('public.c2_receive_allocated(text,jsonb)') IS NOT NULL AS receipt_write_012;
