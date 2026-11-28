@@ -182,17 +182,18 @@ async function trackerStudio(g){
   let pf=formAt(packing),loc=field(pf,'location','Warehouse',{values:['Bapu Nagar warehouse','Bakrol warehouse','Bapu Nagar showroom']}),day=field(pf,'date','Packing date',{type:'date',value:new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'})});
   packing.append(el('p','Packing (Serial Add): enter all remaining serials for each selected line. Zero cost is allowed; nonzero cost requires PPC or authorized management.','notice'));
   let details=el('div');packing.append(details);
-  const checks=new Map(), inputs=new Map();
+  const checks=new Map(), inputs=new Map(), drafts=new Map();
   table(output,d.lines.map(r=>({id:r.id,Product:r.product,Model:r.model,Phase:r.phase,Qty:r.qty,Stage:r.stage==='Packing'?'Packing (Serial Add)':r.stage,Received:r.received,Remaining:r.remaining,'Last updated':r.updatedAt,Editor:r.updatedBy,Note:r.note})),(cell,row)=>{
    let c=el('input');c.type='checkbox';c.disabled=!editable;c.setAttribute('aria-label','Select '+row.Product);checks.set(row.id,c);cell.append(c);
   });
   function sync(){
    const isPacking=d.route==='Fabrication'&&stage.value==='Packing';
-   packing.hidden=!isPacking;details.replaceChildren();inputs.clear();
+   for(const [id,v] of inputs)drafts.set(id,{serials:v.serial.value,cost:v.cost.value});
+   packing.hidden=!isPacking||!editable;details.replaceChildren();inputs.clear();
    if(!isPacking)return;
    for(const r of d.lines.filter(r=>checks.get(r.id).checked&&r.remaining>0)){
     const box=el('div',undefined,'tracker-pack-line');box.append(el('strong',r.product+' · '+r.model+' · '+r.remaining+' remaining'));
-    let form=formAt(box), serial=field(form,'serials','Serial numbers',{area:true,max:51000}),cost=field(form,'cost','Fabrication cost / unit',{type:'number',value:'0'});
+    let form=formAt(box), serial=field(form,'serials','Serial numbers',{area:true,max:51000,value:drafts.get(r.id)?.serials||''}),cost=field(form,'cost','Fabrication cost / unit',{type:'number',value:drafts.get(r.id)?.cost??'0'});
     cost.min='0';cost.step='0.01';inputs.set(r.id,{serial,cost});details.append(box);
    }
   }
