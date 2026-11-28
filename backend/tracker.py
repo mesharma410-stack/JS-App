@@ -29,6 +29,7 @@ def validate(grants, raw):
     number=text(data,'number',110,True)
     note=text(data,'note',300)
     packing=route=='Fabrication' and stage=='Packing'
+    if packing and grants.get('Stock In')!='Edit': raise PermissionError('ACCESS_DENIED: Stock In Edit is required for Packing')
     items=data.get('items')
     if not isinstance(items,list) or not 1<=len(items)<=(60 if packing else 130):
         raise ValueError('Select product lines within the batch limit')
