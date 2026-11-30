@@ -7,7 +7,7 @@ from .workspace import text,body
 from .tracker import ROUTES,LOCATIONS
 
 def access(grants,route,write=False):
-    if route not in ROUTES:raise ValueError('Invalid route')
+    if route!='Bought Out':raise ValueError('Fabrication receiving must use Tracker → Packing.')
     for key in ('Stock In','Route: '+route):
         if not can(grants,key) or (write and grants.get(key)!='Edit'):raise PermissionError('ACCESS_DENIED: '+key)
 

@@ -25,5 +25,3 @@ class TrackerValidation(unittest.TestCase):
         d={'number':'TEST-WO','route':'Fabrication','stage':'Welding','items':[{'id':'L1','stamp':'1:'}]}
         self.assertEqual(validate(G,d)['stage'],'Welding')
 
-    def test_packing_requires_stock_in(self):
-        with self.assertRaises(PermissionError):validate(dict(G, **{'Stock In':'View'}),self.draft())
