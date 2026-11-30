@@ -22,11 +22,11 @@ def require_admin(cur,username,grants):
 
 def capabilities(cur,username,grants):
     routes=[r for r in ('Bought Out','Fabrication') if can(grants,'Route: '+r)]
-    cur.execute("SELECT to_regprocedure('public.c2_save_new_wo(text,jsonb)') IS NOT NULL AS ready, to_regprocedure('public.c2_status_write(text,text,text,text,text,text)') IS NOT NULL AS status_ready, to_regprocedure('public.c2_tracker_write(text,jsonb)') IS NOT NULL AS tracker_ready, to_regprocedure('public.c2_dispatch_write(text,jsonb)') IS NOT NULL AS dispatch_ready, to_regprocedure('public.c2_receive_allocated(text,jsonb)') IS NOT NULL AS allocated_ready")
+    cur.execute("SELECT to_regprocedure('public.c2_save_new_wo(text,jsonb)') IS NOT NULL AS ready, to_regprocedure('public.c2_status_write(text,text,text,text,text,text)') IS NOT NULL AS status_ready, to_regprocedure('public.c2_tracker_write(text,jsonb)') IS NOT NULL AS tracker_ready, to_regprocedure('public.c2_dispatch_write(text,jsonb)') IS NOT NULL AS dispatch_ready, to_regprocedure('public.c2_receive_allocated(text,jsonb)') IS NOT NULL AS allocated_ready, to_regprocedure('public.c2_revise_wo(text,jsonb)') IS NOT NULL AS revision_ready")
     readiness=cur.fetchone()
     wo_ready=readiness['ready']
     return {'username':username,'grants':grants,'admin':admin_allowed(cur,username,grants),'woSave':wo_ready,'statusReady':readiness['status_ready'],
-            'trackerReady':readiness['tracker_ready'],'dispatchReady':readiness['dispatch_ready'],'allocatedReady':readiness['allocated_ready'],'routes':routes,'permissions':PERMISSIONS}
+            'trackerReady':readiness['tracker_ready'],'dispatchReady':readiness['dispatch_ready'],'allocatedReady':readiness['allocated_ready'],'revisionReady':readiness['revision_ready'],'routes':routes,'permissions':PERMISSIONS}
 
 def text(data,key,limit=100,required=False):
     v=data.get(key,'')

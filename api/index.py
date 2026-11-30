@@ -6,7 +6,7 @@ from backend.db import db
 from backend.auth import login, authorize, digest
 from backend.c2_read import products, dashboard
 from backend import workspace as ws
-from backend import wo_import, status_workflow, tracker, dispatch, allocated_receipts, product_excel, operations, pricing
+from backend import wo_import, status_workflow, tracker, dispatch, allocated_receipts, product_excel, operations, pricing, revisions
 from backend.workspace_ui import HTML as WORKSPACE_HTML
 from psycopg.errors import RaiseException
 from backend.reports import collect, workbook, LABELS, route_access
@@ -218,7 +218,7 @@ def inventory_view():
 @app.get('/api/c2/order-choices')
 def order_choices():
     mode=request.args.get('mode')
-    if mode not in ('receipt','dispatch','tracker','pricing'):raise ValueError('Invalid choice mode')
+    if mode not in ('receipt','dispatch','tracker','pricing','workorder'):raise ValueError('Invalid choice mode')
     with db() as c:
         _,grants=authorize(c,token())
         return jsonify(operations.choices(c,grants,mode,request.args))
@@ -240,6 +240,27 @@ def management_pricing():
     with db() as c:
         _,grants=authorize(c,token())
         return jsonify(pricing.read(c,grants,request.args,True))
+
+@app.get('/api/c2/revision')
+def revision_read():
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(revisions.read(c,token(),grants,request.args))
+
+@app.post('/api/c2/revision')
+def revision_write():
+    request.max_content_length=1_000_000
+    data=request.get_json()
+    if not isinstance(data,dict) or type(data.get('apply')) is not bool:raise ValueError('Specify validation or apply.')
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(revisions.write(c,token(),grants,data,data['apply']))
+
+@app.get('/api/c2/fabrication-review')
+def fabrication_review():
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(revisions.duplicates(c,token(),grants))
 
 @app.get('/api/c2/me')
 def workspace_me():

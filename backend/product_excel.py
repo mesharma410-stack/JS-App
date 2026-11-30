@@ -65,7 +65,9 @@ def read(raw):
     try:
         if 'Product Master' not in b.sheetnames:raise ValueError('Expected Product Master worksheet.')
         s=b['Product Master'];s.reset_dimensions()
-        rows=s.iter_rows(max_col=9)
+        s.calculate_dimension(force=True)
+        if s.max_column>8:raise ValueError('Unexpected columns; keep the exact eight original headings.')
+        rows=s.iter_rows(max_col=8)
         header=next(rows,())
         if tuple(c.value for c in header[:8])!=HEAD or (len(header)>8 and header[8].value is not None):raise ValueError('Keep the exact eight original column headings.')
         result=[]

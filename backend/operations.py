@@ -70,7 +70,7 @@ def inventory(cur,grants,page,q):
     return result
 
 def choices(cur,grants,mode,q):
-    page={'receipt':'Stock In','dispatch':'Stock Out','tracker':'Work Order Tracker','pricing':'Pricing'}[mode]
+    page={'receipt':'Stock In','dispatch':'Stock Out','tracker':'Work Order Tracker','pricing':'Pricing','workorder':'Work Orders'}[mode]
     routes=allowed_routes(grants,page); f=filters(q)
     if mode=='receipt':
         if 'Bought Out' not in routes:return []
