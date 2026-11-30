@@ -123,12 +123,12 @@ function productExcelPanel(g){
  let p=panel('Product Master · Excel import / export');
  button(p,'↓ Product Excel Template',run(()=>downloadFile('/api/c2/product-excel','Janshakti_Product_Master.xlsx')));
  if(!['Report','Report: Product Master','Product Master','Route: Bought Out'].every(edit))return;
- let file=el('input');file.type='file';file.accept='.xlsx';p.append(file);let preview=el('div');p.append(preview);let approved=null;
- async function send(mode){if(!file.files[0])throw Error('Select the downloaded XLSX.');let f=new FormData();f.append('file',file.files[0]);f.append('mode',mode);let r=await fetch('/api/c2/product-excel',{method:'POST',headers:{Authorization:'Bearer '+token},body:f});let d=await r.json();if(!r.ok)throw Error(d.error||'Excel request failed');return d}
+ let modeForm=formAt(p),format=field(modeForm,'format','Workbook format',{values:['Stable-ID update workbook','Company original Product Master']});let file=el('input');file.type='file';file.accept='.xlsx';p.append(file);let preview=el('div');p.append(preview);let approved=null;
+ async function send(mode){if(!file.files[0])throw Error('Select the downloaded XLSX.');let f=new FormData();f.append('file',file.files[0]);f.append('mode',format.value==='Company original Product Master'?'company-'+mode:mode);let r=await fetch('/api/c2/product-excel',{method:'POST',headers:{Authorization:'Bearer '+token},body:f});let d=await r.json();if(!r.ok)throw Error(d.error||'Excel request failed');return d}
  let save=button(p,'↑ Save validated changes',run(async gen=>{if(approved!==file.files[0])throw Error('Validate the selected workbook first.');if(!confirm('Apply validated Product Master changes?'))return;let d=await send('apply');if(!current(gen))return;show(d);if(d.ok){approved=null;save.disabled=true;await open('Product Master');msg('Saved '+d.updated+' updates and '+d.added+' new products.')}}),true);save.disabled=true;
- function show(d){preview.replaceChildren(el('p',d.added+' new · '+d.updated+' updated · '+d.unchanged+' unchanged'));if(d.errors?.length)table(preview,d.errors);if(d.preview?.length)table(preview,d.preview);}
+ function show(d){preview.replaceChildren(el('p',d.added+' new · '+d.updated+' updated · '+d.unchanged+' unchanged'));if(d.errors?.length)table(preview,d.errors);if(d.warnings?.length)table(preview,d.warnings);if(d.preview?.length)table(preview,d.preview);}
  button(p,'✓ Validate full workbook',run(async gen=>{approved=null;save.disabled=true;let selected=file.files[0],d=await send('validate');if(!current(gen)||selected!==file.files[0])return;show(d);if(d.ok){approved=selected;save.disabled=false;}msg(d.ok?'Validation passed; nothing saved.':'Validation failed; nothing saved.',!d.ok)}));
- file.onchange=()=>{approved=null;save.disabled=true;preview.replaceChildren()};
+ file.onchange=format.onchange=()=>{approved=null;save.disabled=true;preview.replaceChildren()};
 }
 function chartBars(p,rows,label,keys){
  let max=Math.max(1,...rows.map(r=>keys.reduce((a,k)=>a+Number(r[k]||0),0)));
@@ -199,11 +199,11 @@ async function revisionStudio(g){
    let row=el('tr');tb.append(row);let prev=original.get(r.lineId);
    for(let [key,label] of cols){let c=el('td'),n;
     if(key==='entryType'){n=el('select');for(let v of ['Bought Out','Fabrication'])n.append(new Option(v,v))}else n=el(['description','itemRemarks','itemDescription'].includes(key)?'textarea':'input');
-    n.value=r[key]??'';n.disabled=!writable||r.receiptLocked||(key==='entryType'&&!!r.lineId);n.setAttribute('aria-label',label+' row '+(i+1));
+    n.value=r[key]??'';n.disabled=!writable||r.receiptLocked||(key==='entryType'&&!!r.lineId);if(r.entryType==='Bought Out'&&r.productId&&['description','model','brand'].includes(key))n.readOnly=true;n.setAttribute('aria-label',label+' row '+(i+1));
     if(!prev||String(prev[key]??'')!==String(r[key]??''))n.classList.add('corrected');
     n.oninput=()=>{r[key]=n.value;if(key==='description'||key==='model'||key==='brand')if(r.entryType==='Bought Out')r.productId='';approved=null;save.disabled=true;n.classList.toggle('corrected',!prev||String(prev[key]??'')!==n.value)};c.append(n);row.append(c);
    }
-   let a=el('td');row.append(a);if(r.receiptLocked)a.append(el('p','Stock In locked'));else button(a,'Remove',()=>{draft.items.splice(i,1);render()}).disabled=!writable;
+   let a=el('td');row.append(a);if(r.receiptLocked)a.append(el('p','Stock In locked'));else {if(r.entryType==='Bought Out'&&r.productId)button(a,'Change master',()=>{r.productId='';render()}).disabled=!writable;button(a,'Remove',()=>{draft.items.splice(i,1);render()}).disabled=!writable;}
   }
   button(output,'+ Add item',()=>{if(d.items.length>=130)return msg('Maximum 130 items',true);d.items.push({entryType:'Bought Out',qty:1});render()}).disabled=!writable;
   let actions=el('div',undefined,'tracker-actions');output.append(actions);
@@ -235,11 +235,11 @@ async function woStudio(g){
    for(let [key,label] of itemFields){let cell=el('td');r.append(cell);let n;
     if(key==='entryType'){n=el('select');for(let [value,text] of [['','Choose route'],['Bought Out','Y — Bought Out'],['Fabrication','N — Fabrication']])n.append(new Option(text,value));if(!['','Bought Out','Fabrication'].includes(row[key]))n.append(new Option(row[key],row[key]));}
     else n=el(['description','itemRemarks','itemDescription'].includes(key)?'textarea':'input');
-    n.value=row[key]??'';n.setAttribute('aria-label',label+' item '+(i+1));
+    n.value=row[key]??'';n.setAttribute('aria-label',label+' item '+(i+1));if(row.entryType==='Bought Out'&&row.productId&&!row.invalidMaster&&['description','model','brand'].includes(key)){n.readOnly=true;n.title='Validated Product Master value. Clear master selection to choose a different product.';}
     if(d.errors.some(e=>e.index===i&&e.field===key))n.classList.add('bad');else if(d.corrections.some(e=>e.index===i&&e.field===key))n.classList.add('corrected');
     n.oninput=()=>{row[key]=n.value;if(['description','model','brand','entryType'].includes(key))row.productId='';};n.onchange=n.oninput;cell.append(n);
    }
-   let a=el('td');r.append(a);button(a,'Remove',()=>{draft.items.splice(i,1);render({...draft,errors:[],corrections:[]})})
+   let a=el('td');r.append(a);if(row.entryType==='Bought Out'&&row.productId)button(a,'Change master',()=>{row.productId='';render({...draft,errors:[],corrections:[]})});button(a,'Remove',()=>{draft.items.splice(i,1);render({...draft,errors:[],corrections:[]})})
   }
   button(itemPanel,'+ Add item',()=>{if(draft.items.length>=130)return msg('Maximum 130 items',true);draft.items.push({entryType:'Bought Out',qty:1,phaseLayout:true});render({...draft,errors:[],corrections:[]})});
   button(itemPanel,'✓ Validate items',run(async gen=>{let result=await post('/api/c2/wo-validate',{meta:draft.meta,items:draft.items});if(current(gen)){render(result);msg(result.message,!result.ok)}}),true);

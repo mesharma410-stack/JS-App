@@ -6,7 +6,7 @@ from backend.db import db
 from backend.auth import login, authorize, digest
 from backend.c2_read import products, dashboard
 from backend import workspace as ws
-from backend import wo_import, status_workflow, tracker, dispatch, allocated_receipts, product_excel, operations, pricing, revisions
+from backend import wo_import, status_workflow, tracker, dispatch, allocated_receipts, product_excel, operations, pricing, revisions, company_master
 from backend.workspace_ui import HTML as WORKSPACE_HTML
 from psycopg.errors import RaiseException
 from backend.reports import collect, workbook, LABELS, route_access
@@ -201,11 +201,13 @@ def product_excel_upload():
     request.max_content_length=4_100_000
     file=request.files.get('file')
     mode=request.form.get('mode')
-    if not file or not (file.filename or '').lower().endswith('.xlsx') or mode not in ('validate','apply'):
+    if not file or not (file.filename or '').lower().endswith('.xlsx') or mode not in ('validate','apply','company-validate','company-apply'):
         raise ValueError('Choose XLSX and validate or apply.')
     with db() as c:
         _,grants=authorize(c,token())
-        return jsonify(product_excel.process(c,token(),grants,file.stream.read(4_000_001),mode=='apply'))
+        raw=file.stream.read(4_000_001)
+        if mode.startswith('company-'):return jsonify(company_master.process(c,token(),grants,raw,mode=='company-apply'))
+        return jsonify(product_excel.process(c,token(),grants,raw,mode=='apply'))
 
 @app.get('/api/c2/product-insights')
 def product_insights():
