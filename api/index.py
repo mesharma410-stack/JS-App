@@ -221,6 +221,29 @@ def filter_values():
         _,grants=authorize(c,token())
         return jsonify(operations.filter_values(c,grants,request.args.get('page',''),request.args.get('field',''),request.args.get('q','')))
 
+@app.get('/api/c2/fabrication-master')
+def fabrication_master():
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(operations.fabrication_master(c,token(),grants,request.args))
+
+@app.get('/api/c2/dispatch-history')
+def dashboard_dispatch_history():
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(operations.recent_dispatch(c,grants,'Dashboard',request.args))
+
+@app.get('/api/c2/inventory-export')
+def inventory_export():
+    page=request.args.get('page','')
+    if page not in ('Dashboard','Stock Book'):raise ValueError('Invalid page')
+    fmt=request.args.get('format','')
+    with db() as c:
+        _,grants=authorize(c,token())
+        data=operations.inventory_export(c,grants,page,request.args,fmt)
+    if data.getbuffer().nbytes>4_000_000:raise ValueError('Export exceeds safe download size; narrow filters.')
+    return send_file(data,download_name='Janshakti-Inventory.'+fmt,as_attachment=True,mimetype='text/csv' if fmt=='csv' else 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
 @app.get('/api/c2/inventory')
 def inventory_view():
     page=request.args.get('page','Dashboard')

@@ -134,14 +134,14 @@ QUERIES={
       LEFT JOIN LATERAL (SELECT stage,updated_at FROM work_order_tracker t WHERE t.work_order_line_id=l.line_id
       AND t.entry_type=l.entry_type AND t.active ORDER BY updated_at DESC,stage_id DESC LIMIT 1) t ON true
       WHERE l.active AND w.active AND l.entry_type=ANY(%s) AND l.line_id>%s""","l.line_id","concat_ws(' ',w.work_order_number,l.equipment_name,l.model,t.stage)",'w.creation_date'),
- 'Stock In':("""SELECT r.stock_in_id AS id,r.purchase_date AS "Date",r.entry_type AS "Route",
+ 'Stock In':("""SELECT r.stock_in_id AS id,r.stock_in_id AS "Stock In ID",r.purchase_date AS "Receipt date",r.entry_type AS "Route",
       coalesce(r.equipment_name,p.equipment_name,'') AS "Equipment",coalesce(r.model,p.model,'') AS "Model",r.receipt_location AS "Location",
-      w.work_order_number AS "Work Order",r.declared_qty AS "Received Qty"
+      w.work_order_number AS "Work Order",w.status AS "WO Status",coalesce(r.brand,p.brand,'') AS "Brand",coalesce(r.product_type,p.product_type,'') AS "Product type",coalesce(r.size_capacity,p.size_capacity,'') AS "Size",r.declared_qty AS "Received Qty",(SELECT string_agg(u.serial,', ' ORDER BY u.serial) FROM stock_units u WHERE u.active AND u.stock_in_id=r.stock_in_id) AS "Serial numbers",r.last_edited_by AS "Last edited by",r.last_edited_at AS "Last edited at"
       FROM stock_receipts r LEFT JOIN products p ON p.product_id=r.product_id
       LEFT JOIN work_orders w ON w.work_order_id=r.work_order_id
-      WHERE r.active AND r.entry_type=ANY(%s) AND r.stock_in_id>%s""","r.stock_in_id","concat_ws(' ',r.stock_in_id,coalesce(r.equipment_name,p.equipment_name,''),coalesce(r.model,p.model,''),w.work_order_number,r.receipt_location)",'r.purchase_date'),
+      WHERE r.active AND r.entry_type=ANY(%s) AND r.stock_in_id>%s""","r.stock_in_id","concat_ws(' ',r.stock_in_id,coalesce(r.equipment_name,p.equipment_name,''),coalesce(r.model,p.model,''),w.work_order_number,r.receipt_location,(SELECT string_agg(u.serial,' ') FROM stock_units u WHERE u.active AND u.stock_in_id=r.stock_in_id))",'r.purchase_date'),
  'Stock Out':("""SELECT u.unit_id AS id,d.row_version::text AS "dispatchVersion",d.stock_out_id AS "Dispatch ID",d.dispatch_date AS "Date",d.location AS "Location",
-      w.work_order_number AS "Work Order",coalesce(r.equipment_name,p.equipment_name,'') AS "Equipment",u.serial AS "Serial",r.entry_type AS "Route"
+      w.work_order_number AS "Work Order",w.status AS "WO Status",coalesce(r.equipment_name,p.equipment_name,'') AS "Equipment",coalesce(r.model,p.model,'') AS "Model",u.serial AS "Serial",r.entry_type AS "Route",d.dispatch_mode AS "Mode"
       FROM dispatch_units du JOIN dispatches d ON d.stock_out_id=du.stock_out_id
       JOIN stock_units u ON u.unit_id=du.unit_id JOIN stock_receipts r ON r.stock_in_id=u.stock_in_id
       LEFT JOIN products p ON p.product_id=r.product_id LEFT JOIN work_orders w ON w.work_order_id=d.work_order_id
