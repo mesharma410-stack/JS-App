@@ -16,16 +16,17 @@ def allowed_routes(grants,page):
         raise PermissionError('ACCESS_DENIED: Material route not granted')
     return routes
 
-def products(cur,grants,search='',after=''):
+def products(cur,grants,search='',after='',kind='',brand='',model=''):
     if 'Bought Out' not in allowed_routes(grants,'Product Master'):
         raise PermissionError('ACCESS_DENIED: Bought Out route required')
-    if any(not isinstance(v,str) or len(v)>100 for v in (search,after)):
+    if any(not isinstance(v,str) or len(v)>100 for v in (search,after,kind,brand,model)):
         raise ValueError('Search or page cursor too long')
     cur.execute("""SELECT product_id AS "productId",equipment_name AS "equipmentName",
         product_type AS "productType",brand,model,size_capacity AS "sizeCapacity",row_version AS "rowVersion"
         FROM products WHERE active AND product_id>%s
         AND strpos(lower(concat_ws(' ',product_id,equipment_name,brand,model,size_capacity)),lower(%s))>0
-        ORDER BY product_id LIMIT 51""",(after,search.strip()))
+        AND (%s='' OR product_type=%s) AND (%s='' OR strpos(lower(brand),lower(%s))>0) AND (%s='' OR strpos(lower(model),lower(%s))>0)
+        ORDER BY product_id LIMIT 51""",(after,search.strip(),kind,kind,brand,brand,model,model))
     rows=cur.fetchall()
     return {'products':rows[:50],'next':rows[49]['productId'] if len(rows)>50 else None}
 

@@ -4,12 +4,12 @@ Reference: supplied original Index HTML (3238 lines) and Apps Script (4256 lines
 | Area | Current preview change | Remaining |
 |---|---|---|
 | Dashboard | Filtered physical/free/engaged/critical details, quantity charts, receipt period, oldest/free equipment, engaged, recent dispatch and tracker summary | Original exact layout, independent dispatch filters, Excel summary, searchable exact dropdowns, drilldown modal and notes |
-| Product Master | Full active XLSX export, hidden keys, validation rollback and transactional apply; Report and Product Master rights | Original insights charts, product filters, editable created date, exact popup and Excel cell annotations |
+| Product Master | Full active XLSX export, hidden keys, validation rollback and transactional apply; Report and Product Master rights | Original exact insights layout, editable created date, exact popup and Excel cell annotations |
 | Work Orders | V1, JSON/XLSX new-draft import, status workflow, current saved prefill and revisions with received-line locks, duplicate review (015) | Mail/history, PDF, withdrawal, restore older snapshot, calendar creation history, exact styling; route changes require replacing unreceived row |
 | Tracker | Previous stages/packing; candidate search | Exact UI, revision highlights, CSV, all routes dashboard |
 | Stock In | Bought Out only UI, pending WO search, outstanding rows | Database restriction added in 014; C2 requires exact serials and mandatory new cost; free multi-line, edit/reversal, exact original cards |
 | Stock Out | Candidate search, existing partial/complete and reversal | Auto select complete UI, full filters/edit and grouped dispatch |
-| Stock Book | Filters, cards, paginated serial details | Group mode, exact dropdowns and CSV |
+| Stock Book | Filters, cards, paginated serial details and grouped equipment | Exact dropdowns and CSV |
 | Reports | Prior nine reports, Product Master template added | Four operational formats/validated stock-out update; Stock In and Flow download only |
 | Pricing | Pricing read/write, route and status guard, weighted receipt cost, revision checks; basic management summary and filters | Original exact layout, purchase analysis, sales targets, calendar, full finance reconciliation |
 | Other | Existing login/access | Profile, exact original HTML parity and browser acceptance |

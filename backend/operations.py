@@ -8,7 +8,7 @@ def filters(q):
     f={}
     for k in ('q','location','equipment','model','brand','workOrder','productType','route','allocation','from','to','scope','after','period'):
         v=q.get(k,'')
-        if not isinstance(v,str) or len(v)>150:raise ValueError('Invalid filter')
+        if not isinstance(v,str) or len(v)>(1000 if k=='after' else 150):raise ValueError('Invalid filter')
         f[k]=v.strip()
     for k in ('from','to'):
         if f[k]:date.fromisoformat(f[k])
@@ -41,11 +41,15 @@ def scoped(grants,page,q):
     if f['scope']=='critical':sql+=" AND age>90"
     return sql+') ',args,f,routes
 def inventory(cur,grants,page,q):
-    sql,args,f,routes=scoped(grants,page,q)
+    sql,args,f,routes=scoped(grants,page,{**dict(q),'scope':''})
+    detail_sql,detail_args,_,_=scoped(grants,page,q)
     cur.execute(sql+"""SELECT count(*) physical,count(*) FILTER(WHERE allocation='Free') free,
        count(*) FILTER(WHERE allocation='Engaged') engaged,count(*) FILTER(WHERE allocation='Free' AND age>90) critical FROM filtered""",args); counts=cur.fetchone()
-    cur.execute(sql+"""SELECT id,serial AS "Serial",location AS "Location",route AS "Entry type",equipment AS "Equipment",product_type AS "Product type",brand AS "Brand",model AS "Model",size AS "Size",wo AS "Work Order",status AS "WO Status",received AS "Received",age AS "Age days",allocation AS "Allocation",stock_in_id AS "Stock In ID" FROM filtered WHERE id>%s ORDER BY id LIMIT 51""",[*args,f['after']]);rows=cur.fetchall()
+    cur.execute(detail_sql+"""SELECT id,serial AS "Serial",location AS "Location",route AS "Entry type",equipment AS "Equipment",product_type AS "Product type",brand AS "Brand",model AS "Model",size AS "Size",wo AS "Work Order",status AS "WO Status",received AS "Received",age AS "Age days",allocation AS "Allocation",stock_in_id AS "Stock In ID" FROM filtered WHERE id>%s ORDER BY id LIMIT 51""",[*detail_args,f['after']]);rows=cur.fetchall()
     result={'counts':counts,'rows':rows[:50],'next':rows[49]['id'] if len(rows)>50 else None}
+    if q.get('group')=='1':
+        cur.execute(detail_sql+'''SELECT jsonb_build_array(location,route,equipment,brand,model)::text AS id,location AS "Location",route AS "Entry type",equipment AS "Equipment",brand AS "Brand",model AS "Model",count(*) AS "On hand",count(*) FILTER(WHERE allocation='Free') AS "Free",count(*) FILTER(WHERE allocation='Engaged') AS "Engaged",count(*) FILTER(WHERE allocation='Free' AND age>90) AS "Critical free" FROM filtered WHERE jsonb_build_array(location,route,equipment,brand,model)::text>%s GROUP BY 1,2,3,4,5,6 ORDER BY 1 LIMIT 51''',[*detail_args,f['after']]);groups=cur.fetchall()
+        result.update(rows=groups[:50],next=groups[49]['id'] if len(groups)>50 else None)
     if q.get('summary')=='1':
         def fetch(key,query,extra=()):
             cur.execute(sql+query,[*args,*extra]);result[key]=cur.fetchall()
@@ -83,3 +87,28 @@ def choices(cur,grants,mode,q):
         condition="""EXISTS(SELECT 1 FROM work_order_lines l WHERE l.active AND l.work_order_id=w.work_order_id AND l.entry_type=ANY(%s))""";args=[routes]
     cur.execute("SELECT w.work_order_number AS number,w.status FROM work_orders w WHERE w.active AND "+condition+" AND strpos(lower(w.work_order_number),lower(%s))>0 "+(" AND lower(trim(w.status)) NOT IN ('hold','held','cancel','cancelled','canceled')" if mode!='tracker' else "")+" ORDER BY w.creation_date DESC,w.work_order_number LIMIT 100",[*args,f['q']])
     return cur.fetchall()
+
+
+def product_insights(cur,grants):
+    if 'Bought Out' not in allowed_routes(grants,'Product Master'):
+        raise PermissionError('ACCESS_DENIED: Bought Out route required')
+    sql="""WITH movement AS (
+    SELECT r.product_id,u.work_order_id, r.purchase_date,
+      EXISTS(SELECT 1 FROM dispatch_units du JOIN dispatches d USING(stock_out_id) WHERE du.active AND d.active AND du.unit_id=u.unit_id) dispatched
+    FROM stock_units u JOIN stock_receipts r USING(stock_in_id)
+    WHERE u.active AND r.active AND r.entry_type='Bought Out'
+    ), stats AS (
+    SELECT p.product_id,p.equipment_name,p.model,
+    count(m.product_id) received,count(m.product_id) FILTER(WHERE m.dispatched) dispatched,
+    count(m.product_id) FILTER(WHERE NOT m.dispatched) onhand,
+    count(m.product_id) FILTER(WHERE NOT m.dispatched AND m.work_order_id IS NULL) free,
+    count(m.product_id) FILTER(WHERE NOT m.dispatched AND m.work_order_id IS NOT NULL) engaged,
+    count(m.product_id) FILTER(WHERE NOT m.dispatched AND m.work_order_id IS NULL AND %s::date-m.purchase_date>90) critical
+    FROM products p LEFT JOIN movement m ON m.product_id=p.product_id WHERE p.active GROUP BY 1,2,3) """
+    args=[datetime.now(ZoneInfo('Asia/Kolkata')).date()]
+    cur.execute(sql+'SELECT count(*) products,coalesce(sum(received),0) received,coalesce(sum(dispatched),0) dispatched,coalesce(sum(onhand),0) onhand,coalesce(sum(free),0) free,coalesce(sum(engaged),0) engaged,coalesce(sum(critical),0) critical FROM stats',args)
+    result={'totals':cur.fetchone()}
+    for key in ('dispatched','critical'):
+        cur.execute(sql+'SELECT equipment_name AS "Equipment",model AS "Model",'+key+' AS "Units" FROM stats WHERE '+key+'>0 ORDER BY '+key+' DESC,product_id LIMIT 15',args)
+        result[key]=cur.fetchall()
+    return result

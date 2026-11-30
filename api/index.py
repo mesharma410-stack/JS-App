@@ -87,7 +87,7 @@ def report(key):
 def c2_products():
     with db() as c:
         _,grants=authorize(c,token())
-        return jsonify(products(c,grants,request.args.get('q',''),request.args.get('after','')))
+        return jsonify(products(c,grants,request.args.get('q',''),request.args.get('after',''),request.args.get('type',''),request.args.get('brand',''),request.args.get('model','')))
 
 @app.get('/api/c2/dashboard')
 def c2_dashboard():
@@ -206,6 +206,12 @@ def product_excel_upload():
     with db() as c:
         _,grants=authorize(c,token())
         return jsonify(product_excel.process(c,token(),grants,file.stream.read(4_000_001),mode=='apply'))
+
+@app.get('/api/c2/product-insights')
+def product_insights():
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(operations.product_insights(c,grants))
 
 @app.get('/api/c2/inventory')
 def inventory_view():
