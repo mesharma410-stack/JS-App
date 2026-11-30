@@ -1,0 +1,85 @@
+"""Quantity-only filtered stock, dashboard and order choice APIs."""
+from datetime import date,datetime
+from zoneinfo import ZoneInfo
+from .c2_read import allowed_routes,LOCATIONS
+from .auth import can
+
+def filters(q):
+    f={}
+    for k in ('q','location','equipment','model','brand','workOrder','productType','route','allocation','from','to','scope','after','period'):
+        v=q.get(k,'')
+        if not isinstance(v,str) or len(v)>150:raise ValueError('Invalid filter')
+        f[k]=v.strip()
+    for k in ('from','to'):
+        if f[k]:date.fromisoformat(f[k])
+    if f['from'] and f['to'] and f['from']>f['to']:raise ValueError('Invalid date range')
+    if f['allocation'] not in ('','Free','Engaged') or f['scope'] not in ('','physical','free','engaged','critical'):raise ValueError('Invalid allocation')
+    if f['period'] not in ('','day','week','month','year'):raise ValueError('Invalid period')
+    return f
+BASE="""WITH stock AS (
+ SELECT u.unit_id id,u.serial,u.location,r.stock_in_id,r.entry_type route,
+ coalesce(r.equipment_name,p.equipment_name,'') equipment,coalesce(r.model,p.model,'') model,
+ coalesce(r.brand,p.brand,'') brand,coalesce(r.product_type,p.product_type,'') product_type,
+ coalesce(r.size_capacity,p.size_capacity,'') size,coalesce(w.work_order_number,'') wo,coalesce(w.status,'') status,
+ r.purchase_date received,greatest(0,%s::date-r.purchase_date) age,
+ CASE WHEN u.work_order_id IS NULL THEN 'Free' ELSE 'Engaged' END allocation
+ FROM stock_units u JOIN stock_receipts r USING(stock_in_id)
+ LEFT JOIN products p ON p.product_id=r.product_id LEFT JOIN work_orders w ON w.work_order_id=u.work_order_id
+ WHERE u.active AND r.active AND r.entry_type=ANY(%s)
+ AND NOT EXISTS (SELECT 1 FROM dispatch_units du JOIN dispatches d USING(stock_out_id)
+ WHERE du.unit_id=u.unit_id AND du.active AND d.active)
+ ), filtered AS (SELECT * FROM stock WHERE true"""
+def scoped(grants,page,q):
+    routes=allowed_routes(grants,page); f=filters(q);args=[datetime.now(ZoneInfo('Asia/Kolkata')).date(),routes]; sql=BASE
+    for k,col in [('location','location'),('equipment','equipment'),('model','model'),('brand','brand'),('workOrder','wo'),('productType','product_type'),('route','route'),('allocation','allocation')]:
+        if f[k]:sql+=' AND lower('+col+')=lower(%s)';args.append(f[k])
+    if f['q']:sql+=" AND strpos(lower(concat_ws(' ',serial,stock_in_id,equipment,model,brand,wo,location,route)),lower(%s))>0";args.append(f['q'])
+    for k,op in [('from','>='),('to','<=')]:
+        if f[k]:sql+=' AND received '+op+' %s::date';args.append(f[k])
+    if f['scope'] in ('free','critical'):sql+=" AND allocation='Free'"
+    if f['scope']=='engaged':sql+=" AND allocation='Engaged'"
+    if f['scope']=='critical':sql+=" AND age>90"
+    return sql+') ',args,f,routes
+def inventory(cur,grants,page,q):
+    sql,args,f,routes=scoped(grants,page,q)
+    cur.execute(sql+"""SELECT count(*) physical,count(*) FILTER(WHERE allocation='Free') free,
+       count(*) FILTER(WHERE allocation='Engaged') engaged,count(*) FILTER(WHERE allocation='Free' AND age>90) critical FROM filtered""",args); counts=cur.fetchone()
+    cur.execute(sql+"""SELECT id,serial AS "Serial",location AS "Location",route AS "Entry type",equipment AS "Equipment",product_type AS "Product type",brand AS "Brand",model AS "Model",size AS "Size",wo AS "Work Order",status AS "WO Status",received AS "Received",age AS "Age days",allocation AS "Allocation",stock_in_id AS "Stock In ID" FROM filtered WHERE id>%s ORDER BY id LIMIT 51""",[*args,f['after']]);rows=cur.fetchall()
+    result={'counts':counts,'rows':rows[:50],'next':rows[49]['id'] if len(rows)>50 else None}
+    if q.get('summary')=='1':
+        def fetch(key,query,extra=()):
+            cur.execute(sql+query,[*args,*extra]);result[key]=cur.fetchall()
+        fetch('locations',"""SELECT location AS "Location",count(*) FILTER(WHERE allocation='Free') AS "Free",count(*) FILTER(WHERE allocation='Engaged') AS "Engaged" FROM filtered GROUP BY location ORDER BY location""")
+        fetch('aging',"""SELECT CASE WHEN age<=60 THEN '0–60 days' WHEN age<=90 THEN '61–90 days' WHEN age<=150 THEN '91–150 days' WHEN age<=210 THEN '151–210 days' ELSE '211+ days' END AS "Age",count(*) FILTER(WHERE allocation='Free') AS "Free",count(*) FILTER(WHERE allocation='Engaged') AS "Engaged" FROM filtered GROUP BY 1 ORDER BY min(age)""")
+        fetch('timeline',"""SELECT date_trunc(%s,received::timestamp)::date AS "Period",count(*) FILTER(WHERE allocation='Free') AS "Free",count(*) FILTER(WHERE allocation='Engaged') AS "Engaged" FROM filtered GROUP BY 1 ORDER BY 1 DESC LIMIT 60""",(f['period'] or 'month',))
+        fetch('oldest',"""SELECT equipment AS "Equipment",model AS "Model",location AS "Location",count(*) AS "Units",max(age) AS "Oldest days" FROM filtered WHERE allocation='Free' GROUP BY 1,2,3 ORDER BY 5 DESC LIMIT 20""")
+        fetch('equipment',"""SELECT equipment AS "Equipment",count(*) AS "Units" FROM filtered WHERE allocation='Free' GROUP BY 1 ORDER BY 2 DESC,1 LIMIT 20""")
+        fetch('engaged',"""SELECT wo AS "Work Order",equipment AS "Equipment",count(*) AS "Units" FROM filtered WHERE allocation='Engaged' GROUP BY 1,2 ORDER BY 3 DESC LIMIT 30""")
+        # Recent dispatch is a separate date domain, not available stock.
+        cur.execute("""SELECT d.dispatch_date AS "Dispatch date",w.work_order_number AS "Work Order",u.serial AS "Serial",d.location AS "Location"
+           FROM dispatches d JOIN dispatch_units du USING(stock_out_id) JOIN stock_units u USING(unit_id)
+           JOIN stock_receipts r USING(stock_in_id) LEFT JOIN work_orders w ON w.work_order_id=d.work_order_id
+           WHERE d.active AND du.active AND r.active AND u.active AND r.entry_type=ANY(%s)
+           ORDER BY d.dispatch_date DESC,d.stock_out_id,u.serial LIMIT 50""",(routes,));result['recent']=cur.fetchall()
+        if can(grants,'Work Order Tracker'):
+            tracker_routes=allowed_routes(grants,'Work Order Tracker')
+            cur.execute("""SELECT l.entry_type AS "Route",coalesce(t.stage,CASE WHEN l.entry_type='Fabrication' THEN 'In Gate' ELSE 'Not Started' END) AS "Stage",count(*) AS "Lines",sum(l.planned_qty) AS "Units"
+            FROM work_order_lines l JOIN work_orders w USING(work_order_id)
+            LEFT JOIN LATERAL(SELECT stage FROM work_order_tracker t WHERE t.active AND t.work_order_line_id=l.line_id ORDER BY updated_at DESC,stage_id DESC LIMIT 1)t ON true
+            WHERE l.active AND w.active AND l.entry_type=ANY(%s) GROUP BY 1,2 ORDER BY 1,2""",(tracker_routes,));result['tracker']=cur.fetchall()
+    return result
+
+def choices(cur,grants,mode,q):
+    page={'receipt':'Stock In','dispatch':'Stock Out','tracker':'Work Order Tracker'}[mode]
+    routes=allowed_routes(grants,page); f=filters(q)
+    if mode=='receipt':
+        if 'Bought Out' not in routes:return []
+        condition="""EXISTS(SELECT 1 FROM work_order_lines l WHERE l.active AND l.work_order_id=w.work_order_id AND l.entry_type='Bought Out' AND l.planned_qty>coalesce((SELECT sum(r.declared_qty) FROM stock_receipts r WHERE r.active AND r.work_order_line_id=l.line_id),0))"""
+        args=[]
+    elif mode=='dispatch':
+        condition="""EXISTS(SELECT 1 FROM stock_units u JOIN stock_receipts r USING(stock_in_id) WHERE u.active AND r.active AND u.work_order_id=w.work_order_id AND r.entry_type=ANY(%s) AND (%s='' OR u.location=%s) AND NOT EXISTS(SELECT 1 FROM dispatch_units du JOIN dispatches d USING(stock_out_id) WHERE du.unit_id=u.unit_id AND du.active AND d.active))"""
+        args=[routes,f['location'],f['location']]
+    else:
+        condition="""EXISTS(SELECT 1 FROM work_order_lines l WHERE l.active AND l.work_order_id=w.work_order_id AND l.entry_type=ANY(%s))""";args=[routes]
+    cur.execute("SELECT w.work_order_number AS number,w.status FROM work_orders w WHERE w.active AND "+condition+" AND strpos(lower(w.work_order_number),lower(%s))>0 "+(" AND lower(trim(w.status)) NOT IN ('hold','held','cancel','cancelled','canceled')" if mode!='tracker' else "")+" ORDER BY w.creation_date DESC,w.work_order_number LIMIT 100",[*args,f['q']])
+    return cur.fetchall()

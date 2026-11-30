@@ -6,7 +6,7 @@ from backend.db import db
 from backend.auth import login, authorize, digest
 from backend.c2_read import products, dashboard
 from backend import workspace as ws
-from backend import wo_import, status_workflow, tracker, dispatch, allocated_receipts
+from backend import wo_import, status_workflow, tracker, dispatch, allocated_receipts, product_excel, operations
 from backend.workspace_ui import HTML as WORKSPACE_HTML
 from psycopg.errors import RaiseException
 from backend.reports import collect, workbook, LABELS, route_access
@@ -187,6 +187,41 @@ def allocated_receipt_write():
     with db() as c:
         _,grants=authorize(c,token())
         return jsonify(allocated_receipts.write(c,token(),grants,request.get_json()))
+
+@app.get('/api/c2/product-excel')
+def product_excel_download():
+    with db() as c:
+        _,grants=authorize(c,token())
+        file=product_excel.export(c,grants)
+    if file.getbuffer().nbytes>4_000_000:raise ValueError('Product workbook exceeds safe download limit.')
+    return send_file(file,download_name='Janshakti_Product_Master.xlsx',as_attachment=True,mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+@app.post('/api/c2/product-excel')
+def product_excel_upload():
+    request.max_content_length=4_100_000
+    file=request.files.get('file')
+    mode=request.form.get('mode')
+    if not file or not (file.filename or '').lower().endswith('.xlsx') or mode not in ('validate','apply'):
+        raise ValueError('Choose XLSX and validate or apply.')
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(product_excel.process(c,token(),grants,file.stream.read(4_000_001),mode=='apply'))
+
+@app.get('/api/c2/inventory')
+def inventory_view():
+    page=request.args.get('page','Dashboard')
+    if page not in ('Dashboard','Stock Book'):raise ValueError('Invalid page')
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(operations.inventory(c,grants,page,request.args))
+
+@app.get('/api/c2/order-choices')
+def order_choices():
+    mode=request.args.get('mode')
+    if mode not in ('receipt','dispatch','tracker'):raise ValueError('Invalid choice mode')
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(operations.choices(c,grants,mode,request.args))
 
 @app.get('/api/c2/me')
 def workspace_me():
