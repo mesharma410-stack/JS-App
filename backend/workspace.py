@@ -6,7 +6,7 @@ from decimal import Decimal, InvalidOperation
 from .auth import can, digest, generate_password_hash
 from .c2_read import allowed_routes
 
-PERMISSIONS=["Dashboard","Product Master","Delete Products","Work Orders","Work Order Tracker","Stock In","Stock Out","Stock Book","Route: Bought Out","Route: Fabrication","Report","Report: Inventory Serial Detail","Report: Aging Analysis","Report: Warehouse Stock","Report: Free Stock","Report: Work Order Inventory","Report: Dispatch History","Report: Product Movement","Report: Purchase Analysis","Report: Margin Analysis","Pricing","Management Pricing Dashboard","Stock Purchase Cost"]
+PERMISSIONS=["Dashboard","Product Master","Delete Products","Work Orders","Work Order Tracker","Stock In","Stock Out","Stock Book","Route: Bought Out","Route: Fabrication","Report","Report: Inventory Serial Detail","Report: Aging Analysis","Report: Warehouse Stock","Report: Free Stock","Report: Work Order Inventory","Report: Dispatch History","Report: Product Movement","Report: Purchase Analysis","Report: Margin Analysis","Report: Product Master","Pricing","Management Pricing Dashboard","Stock Purchase Cost"]
 READ_PAGES=('Work Orders','Work Order Tracker','Stock In','Stock Out','Stock Book')
 
 def admin_allowed(cur,username,grants):

@@ -213,6 +213,12 @@ def product_insights():
         _,grants=authorize(c,token())
         return jsonify(operations.product_insights(c,grants))
 
+@app.get('/api/c2/filter-values')
+def filter_values():
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(operations.filter_values(c,grants,request.args.get('page',''),request.args.get('field',''),request.args.get('q','')))
+
 @app.get('/api/c2/inventory')
 def inventory_view():
     page=request.args.get('page','Dashboard')

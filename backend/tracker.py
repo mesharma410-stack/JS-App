@@ -17,9 +17,37 @@ def access(grants, route, write=False):
 def read(cur, token, grants, query):
     number=text(query,'number',110,True)
     route=text(query,'route',20,True)
+    if route=='All':
+        routes=[r for r in ROUTES if can(grants,'Route: '+r)]
+        if not routes or not can(grants,'Work Order Tracker'):raise PermissionError('ACCESS_DENIED: Tracker')
+        cur.execute("""SELECT DISTINCT l.entry_type FROM work_orders w JOIN work_order_lines l USING(work_order_id)
+            WHERE w.active AND l.active AND lower(trim(w.work_order_number))=lower(trim(%s)) AND l.entry_type=ANY(%s)""",(number,routes))
+        present=[r['entry_type'] for r in cur.fetchall()]
+        if not present:raise ValueError('No matching Work Order / products.')
+        out=None;lines=[]
+        for r in present:
+            result=read(cur,token,grants,{'number':number,'route':r})
+            if out is None:out=result
+            lines.extend(result['lines'])
+        return dict(out,route='All',stages=[],lines=lines)
     access(grants,route)
     cur.execute('SELECT public.c2_tracker_read(%s,%s,%s) AS result',(digest(token),number,route))
-    return cur.fetchone()['result']
+    result=cur.fetchone()['result']
+    # Only route-authorized line IDs returned by the guarded SQL function.
+    ids=[r['id'] for r in result['lines']]
+    cur.execute("""SELECT l.line_id, l.last_edited_at,
+        (SELECT max(t.updated_at) FROM work_order_tracker t WHERE t.active AND t.work_order_line_id=l.line_id) AS tracked,
+        (SELECT count(*) FROM stock_receipts sr JOIN stock_units u USING(stock_in_id)
+          WHERE sr.active AND u.active AND sr.work_order_line_id=l.line_id AND EXISTS(
+          SELECT 1 FROM dispatch_units du JOIN dispatches d USING(stock_out_id)
+          WHERE du.active AND d.active AND du.unit_id=u.unit_id)) AS dispatched
+        FROM work_order_lines l WHERE l.line_id=ANY(%s) AND l.entry_type=%s""",(ids,route))
+    meta={r['line_id']:r for r in cur.fetchall()}
+    for r in result['lines']:
+        m=meta.get(r['id'],{});d=m.get('dispatched',0);r['route']=route;r['dispatched']=d
+        r['revisionReview']=bool(m.get('tracked') and m.get('last_edited_at') and m['last_edited_at']>m['tracked'])
+        r['inventoryStatus']='Stocked Out' if r['qty']>0 and d>=r['qty'] else 'Partially dispatched' if d else 'Stocked In' if r['received']>=r['qty'] and r['qty']>0 else 'Partially received' if r['received'] else 'In WO Tracker'
+    return result
 
 def validate(grants, raw):
     data=body(raw)

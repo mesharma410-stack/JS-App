@@ -112,3 +112,19 @@ def product_insights(cur,grants):
         cur.execute(sql+'SELECT equipment_name AS "Equipment",model AS "Model",'+key+' AS "Units" FROM stats WHERE '+key+'>0 ORDER BY '+key+' DESC,product_id LIMIT 15',args)
         result[key]=cur.fetchall()
     return result
+
+
+def filter_values(cur,grants,page,field,q):
+    columns={'equipment':'equipment','model':'model','brand':'brand','workOrder':'wo'}
+    if field not in columns or not isinstance(q,str) or len(q)>150:raise ValueError('Invalid suggestion filter')
+    if page=='Product Master':
+        if 'Bought Out' not in allowed_routes(grants,page):raise PermissionError('ACCESS_DENIED: Bought Out')
+        col={'equipment':'equipment_name','model':'model','brand':'brand'}.get(field)
+        if not col:raise ValueError('Unsupported product filter')
+        cur.execute('SELECT DISTINCT '+col+' AS value FROM products WHERE active AND '+col+"<>'' AND strpos(lower("+col+"),lower(%s))>0 ORDER BY 1 LIMIT 60",(q,))
+    elif page in ('Dashboard','Stock Book'):
+        sql,args,_,_=scoped(grants,page,{})
+        col=columns[field]
+        cur.execute(sql+'SELECT DISTINCT '+col+' AS value FROM filtered WHERE '+col+"<>'' AND strpos(lower("+col+"),lower(%s))>0 ORDER BY 1 LIMIT 60",[*args,q])
+    else:raise ValueError('Invalid suggestion page')
+    return [r['value'] for r in cur.fetchall()]
