@@ -83,7 +83,6 @@ def read(raw):
 def plan(cur,grants,raw):
     access(grants)
     records=read(raw); existing={r['product_id']:r for r in current(cur,25000)}
-    models={model_key(r['model']):r['product_id'] for r in existing.values()}
     seen=set(); proposed={}; errors=[]; changes=[]; unchanged=0
     for line,v in records:
         try:
@@ -91,7 +90,7 @@ def plan(cur,grants,raw):
             d=day(v[6]);version=str(v[7] or '').strip()
             model=re.sub(r'\s+','',unicodedata.normalize('NFKC',model))
             if any(len(x)>n or '\x00' in x or x.startswith(('=','+','@')) for x,n in zip((ident,name,kind,brand,model,size),(100,200,20,100,100,200))):raise ValueError('Invalid or overlong text.')
-            if not name or not brand or not model or kind not in ('STD','Spare','Other'):raise ValueError('Equipment, brand, unique model and STD/Spare/Other required.')
+            if not name or not brand or not model or kind not in ('STD','Spare','Other'):raise ValueError('Equipment, brand, model and STD/Spare/Other required.')
             if ident:
                 if ident in seen:raise ValueError('Repeated ProductID.')
                 seen.add(ident);old=existing.get(ident)
@@ -99,8 +98,8 @@ def plan(cur,grants,raw):
                 if d!=day(old['created_day']):raise ValueError('Existing CreatedAt is preserved by the native migration.')
             elif version:raise ValueError('New rows require blank RowVersion.')
             elif d and d!=date.today().isoformat():raise ValueError('Leave CreatedAt blank for new rows; server supplies current date.')
-            key=model_key(model)
-            if (key in models and models[key]!=ident) or key in proposed:raise ValueError('Duplicate model (case and whitespace ignored).')
+            key=(name.casefold(),kind,brand.casefold(),model_key(model))
+            if key in proposed:raise ValueError('Repeated four-field master identity; review duplicate rows.')
             proposed[key]=line
             data={'action':'update' if ident else 'create','id':ident,'version':int(version) if ident else 0,'name':name,'type':kind,'brand':brand,'model':model,'size':size}
             if ident and [name,kind,brand,model,size]==[str(old[k] or '') for k in FIELDS[1:6]]:unchanged+=1;continue
@@ -119,7 +118,12 @@ def process(cur,token,grants,raw,apply):
     cur.execute('SAVEPOINT product_bulk')
     try:
         for line,data in changes:
-            try:product_write(cur,token,grants,data)
+            try:
+                saved=product_write(cur,token,grants,data)
+                cur.execute('SELECT model,source_model FROM products WHERE product_id=%s',(saved['id'],))
+                actual=cur.fetchone()
+                for preview in result['preview']:
+                    if preview['row']==line:preview['model']=actual['model'];preview['supplierModel']=actual['source_model'];break
             except (RaiseException,ValueError,PermissionError) as e:
                 cur.execute('ROLLBACK TO SAVEPOINT product_bulk')
                 return dict(result,ok=False,errors=[{'row':line,'message':str(e).splitlines()[0]}])

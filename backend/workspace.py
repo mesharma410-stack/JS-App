@@ -173,3 +173,25 @@ def read_page(cur,grants,page,query):
     cur.execute(sql+' ORDER BY '+order+' LIMIT 51',args)
     rows=cur.fetchall()
     return {'rows':rows[:50],'next':rows[49]['id'] if len(rows)>50 else None}
+
+
+def receive_free_batch(cur,token,grants,raw):
+    if grants.get('Stock In')!='Edit' or grants.get('Route: Bought Out')!='Edit':
+        raise PermissionError('ACCESS_DENIED: Stock In and Bought Out Edit required')
+    d=body(raw);items=d.get('items')
+    if not isinstance(items,list) or not 1<=len(items)<=20:raise ValueError('Select 1–20 free receipt products.')
+    loc=text(d,'location',100,True);day=text(d,'date',10,True)
+    seen=set();prepared=[]
+    for index,r in enumerate(items,1):
+        r=body(r);sr=r.get('serials')
+        if not isinstance(sr,list) or not 1<=len(sr)<=100:raise ValueError(f'Line {index}: enter 1–100 serials.')
+        for s in sr:
+            s=text({'serial':s},'serial',100,True).lower()
+            if s in seen:raise ValueError(f'Line {index}: duplicate serial across batch.')
+            seen.add(s)
+        prepared.append({**r,'location':loc,'date':day})
+    if len(seen)>500:raise ValueError('Maximum 500 units per free receipt batch.')
+    # The surrounding db() transaction commits all lines together; no partial writes.
+    ids=[]
+    for r in prepared:ids.append(receive_free(cur,token,grants,r)['id'])
+    return {'ok':True,'ids':ids,'units':len(seen),'lines':len(ids)}

@@ -244,6 +244,19 @@ def inventory_export():
     if data.getbuffer().nbytes>4_000_000:raise ValueError('Export exceeds safe download size; narrow filters.')
     return send_file(data,download_name='Janshakti-Inventory.'+fmt,as_attachment=True,mimetype='text/csv' if fmt=='csv' else 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
 
+@app.get('/api/c2/master-lookup')
+def master_lookup():
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(operations.master_lookup(c,grants,request.args.get('page',''),request.args.get('q','')))
+
+@app.post('/api/c2/receive-free-batch')
+def receive_free_batch():
+    request.max_content_length=160_000
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(ws.receive_free_batch(c,token(),grants,request.get_json()))
+
 @app.get('/api/c2/inventory')
 def inventory_view():
     page=request.args.get('page','Dashboard')

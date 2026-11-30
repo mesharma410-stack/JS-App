@@ -209,3 +209,17 @@ def fabrication_master(cur,token,grants,q):
     cur.execute('SELECT public.c2_fabrication_master_read(%s,%s,%s,%s,%s,%s) AS result',
         (digest(token),f['q'],f['after'],f['productType'],f['brand'],f['model']))
     return cur.fetchone()['result']
+
+
+def master_lookup(cur,grants,page,q):
+    if page not in ('Stock In','Work Orders','Product Master'):raise ValueError('Invalid master lookup page')
+    if 'Bought Out' not in allowed_routes(grants,page):raise PermissionError('ACCESS_DENIED: Bought Out')
+    if not isinstance(q,str) or len(q)>150:raise ValueError('Search too long.')
+    cur.execute("""SELECT product_id AS "productId",equipment_name AS "equipmentName",product_type AS "productType",
+        brand,model,source_model AS "supplierModel",size_capacity AS "sizeCapacity"
+        FROM products WHERE active
+        AND (strpos(lower(concat_ws(' ',equipment_name,brand,model,source_model)),lower(%s))>0
+        OR strpos(public.c2_model_key(model),public.c2_model_key(%s))>0
+        OR strpos(public.c2_model_key(source_model),public.c2_model_key(%s))>0)
+        ORDER BY CASE WHEN public.c2_model_key(model)=public.c2_model_key(%s) THEN 0 ELSE 1 END,model,brand,product_id LIMIT 50""",(q.strip(),q.strip(),q.strip(),q.strip()))
+    return cur.fetchall()
