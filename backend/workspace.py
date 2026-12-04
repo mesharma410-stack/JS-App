@@ -6,7 +6,7 @@ from decimal import Decimal, InvalidOperation
 from .auth import can, digest, generate_password_hash
 from .c2_read import allowed_routes
 
-PERMISSIONS=["Dashboard","Product Master","Delete Products","Work Orders","Work Order Tracker","Stock In","Stock Out","Stock Book","Route: Bought Out","Route: Fabrication","Report","Report: Inventory Serial Detail","Report: Aging Analysis","Report: Warehouse Stock","Report: Free Stock","Report: Work Order Inventory","Report: Dispatch History","Report: Product Movement","Report: Purchase Analysis","Report: Margin Analysis","Pricing","Management Pricing Dashboard","Stock Purchase Cost"]
+PERMISSIONS=["Dashboard","Product Master","Delete Products","Work Orders","Work Order Tracker","Stock In","Stock Out","Stock Book","Route: Bought Out","Route: Fabrication","Report","Report: Inventory Serial Detail","Report: Aging Analysis","Report: Warehouse Stock","Report: Free Stock","Report: Work Order Inventory","Report: Dispatch History","Report: Product Movement","Report: Purchase Analysis","Report: Margin Analysis","Report: Product Master","Pricing","Management Pricing Dashboard","Stock Purchase Cost"]
 READ_PAGES=('Work Orders','Work Order Tracker','Stock In','Stock Out','Stock Book')
 
 def admin_allowed(cur,username,grants):
@@ -22,11 +22,11 @@ def require_admin(cur,username,grants):
 
 def capabilities(cur,username,grants):
     routes=[r for r in ('Bought Out','Fabrication') if can(grants,'Route: '+r)]
-    cur.execute("SELECT to_regprocedure('public.c2_save_new_wo(text,jsonb)') IS NOT NULL AS ready, to_regprocedure('public.c2_status_write(text,text,text,text,text,text)') IS NOT NULL AS status_ready")
+    cur.execute("SELECT to_regprocedure('public.c2_save_new_wo(text,jsonb)') IS NOT NULL AS ready, to_regprocedure('public.c2_status_write(text,text,text,text,text,text)') IS NOT NULL AS status_ready, to_regprocedure('public.c2_tracker_write(text,jsonb)') IS NOT NULL AS tracker_ready, to_regprocedure('public.c2_dispatch_write(text,jsonb)') IS NOT NULL AS dispatch_ready, to_regprocedure('public.c2_receive_allocated(text,jsonb)') IS NOT NULL AS allocated_ready, to_regprocedure('public.c2_revise_wo(text,jsonb)') IS NOT NULL AS revision_ready")
     readiness=cur.fetchone()
     wo_ready=readiness['ready']
     return {'username':username,'grants':grants,'admin':admin_allowed(cur,username,grants),'woSave':wo_ready,'statusReady':readiness['status_ready'],
-            'routes':routes,'permissions':PERMISSIONS}
+            'trackerReady':readiness['tracker_ready'],'dispatchReady':readiness['dispatch_ready'],'allocatedReady':readiness['allocated_ready'],'revisionReady':readiness['revision_ready'],'routes':routes,'permissions':PERMISSIONS}
 
 def text(data,key,limit=100,required=False):
     v=data.get(key,'')
@@ -134,14 +134,14 @@ QUERIES={
       LEFT JOIN LATERAL (SELECT stage,updated_at FROM work_order_tracker t WHERE t.work_order_line_id=l.line_id
       AND t.entry_type=l.entry_type AND t.active ORDER BY updated_at DESC,stage_id DESC LIMIT 1) t ON true
       WHERE l.active AND w.active AND l.entry_type=ANY(%s) AND l.line_id>%s""","l.line_id","concat_ws(' ',w.work_order_number,l.equipment_name,l.model,t.stage)",'w.creation_date'),
- 'Stock In':("""SELECT r.stock_in_id AS id,r.purchase_date AS "Date",r.entry_type AS "Route",
+ 'Stock In':("""SELECT r.stock_in_id AS id,r.stock_in_id AS "Stock In ID",r.purchase_date AS "Receipt date",r.entry_type AS "Route",
       coalesce(r.equipment_name,p.equipment_name,'') AS "Equipment",coalesce(r.model,p.model,'') AS "Model",r.receipt_location AS "Location",
-      w.work_order_number AS "Work Order",r.declared_qty AS "Received Qty"
+      w.work_order_number AS "Work Order",w.status AS "WO Status",coalesce(r.brand,p.brand,'') AS "Brand",coalesce(r.product_type,p.product_type,'') AS "Product type",coalesce(r.size_capacity,p.size_capacity,'') AS "Size",r.declared_qty AS "Received Qty",(SELECT string_agg(u.serial,', ' ORDER BY u.serial) FROM stock_units u WHERE u.active AND u.stock_in_id=r.stock_in_id) AS "Serial numbers",r.last_edited_by AS "Last edited by",r.last_edited_at AS "Last edited at"
       FROM stock_receipts r LEFT JOIN products p ON p.product_id=r.product_id
       LEFT JOIN work_orders w ON w.work_order_id=r.work_order_id
-      WHERE r.active AND r.entry_type=ANY(%s) AND r.stock_in_id>%s""","r.stock_in_id","concat_ws(' ',r.stock_in_id,coalesce(r.equipment_name,p.equipment_name,''),coalesce(r.model,p.model,''),w.work_order_number,r.receipt_location)",'r.purchase_date'),
- 'Stock Out':("""SELECT u.unit_id AS id,d.stock_out_id AS "Dispatch ID",d.dispatch_date AS "Date",d.location AS "Location",
-      w.work_order_number AS "Work Order",coalesce(r.equipment_name,p.equipment_name,'') AS "Equipment",u.serial AS "Serial",r.entry_type AS "Route"
+      WHERE r.active AND r.entry_type=ANY(%s) AND r.stock_in_id>%s""","r.stock_in_id","concat_ws(' ',r.stock_in_id,coalesce(r.equipment_name,p.equipment_name,''),coalesce(r.model,p.model,''),w.work_order_number,r.receipt_location,(SELECT string_agg(u.serial,' ') FROM stock_units u WHERE u.active AND u.stock_in_id=r.stock_in_id))",'r.purchase_date'),
+ 'Stock Out':("""SELECT u.unit_id AS id,d.row_version::text AS "dispatchVersion",d.stock_out_id AS "Dispatch ID",d.dispatch_date AS "Date",d.location AS "Location",
+      w.work_order_number AS "Work Order",w.status AS "WO Status",coalesce(r.equipment_name,p.equipment_name,'') AS "Equipment",coalesce(r.model,p.model,'') AS "Model",u.serial AS "Serial",r.entry_type AS "Route",d.dispatch_mode AS "Mode"
       FROM dispatch_units du JOIN dispatches d ON d.stock_out_id=du.stock_out_id
       JOIN stock_units u ON u.unit_id=du.unit_id JOIN stock_receipts r ON r.stock_in_id=u.stock_in_id
       LEFT JOIN products p ON p.product_id=r.product_id LEFT JOIN work_orders w ON w.work_order_id=d.work_order_id
@@ -173,3 +173,25 @@ def read_page(cur,grants,page,query):
     cur.execute(sql+' ORDER BY '+order+' LIMIT 51',args)
     rows=cur.fetchall()
     return {'rows':rows[:50],'next':rows[49]['id'] if len(rows)>50 else None}
+
+
+def receive_free_batch(cur,token,grants,raw):
+    if grants.get('Stock In')!='Edit' or grants.get('Route: Bought Out')!='Edit':
+        raise PermissionError('ACCESS_DENIED: Stock In and Bought Out Edit required')
+    d=body(raw);items=d.get('items')
+    if not isinstance(items,list) or not 1<=len(items)<=20:raise ValueError('Select 1–20 free receipt products.')
+    loc=text(d,'location',100,True);day=text(d,'date',10,True)
+    seen=set();prepared=[]
+    for index,r in enumerate(items,1):
+        r=body(r);sr=r.get('serials')
+        if not isinstance(sr,list) or not 1<=len(sr)<=100:raise ValueError(f'Line {index}: enter 1–100 serials.')
+        for s in sr:
+            s=text({'serial':s},'serial',100,True).lower()
+            if s in seen:raise ValueError(f'Line {index}: duplicate serial across batch.')
+            seen.add(s)
+        prepared.append({**r,'location':loc,'date':day})
+    if len(seen)>500:raise ValueError('Maximum 500 units per free receipt batch.')
+    # The surrounding db() transaction commits all lines together; no partial writes.
+    ids=[]
+    for r in prepared:ids.append(receive_free(cur,token,grants,r)['id'])
+    return {'ok':True,'ids':ids,'units':len(seen),'lines':len(ids)}

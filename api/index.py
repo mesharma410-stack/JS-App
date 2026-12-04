@@ -6,7 +6,7 @@ from backend.db import db
 from backend.auth import login, authorize, digest
 from backend.c2_read import products, dashboard
 from backend import workspace as ws
-from backend import wo_import, status_workflow
+from backend import wo_import, status_workflow, tracker, dispatch, allocated_receipts, product_excel, operations, pricing, revisions, company_master
 from backend.workspace_ui import HTML as WORKSPACE_HTML
 from psycopg.errors import RaiseException
 from backend.reports import collect, workbook, LABELS, route_access
@@ -87,7 +87,7 @@ def report(key):
 def c2_products():
     with db() as c:
         _,grants=authorize(c,token())
-        return jsonify(products(c,grants,request.args.get('q',''),request.args.get('after','')))
+        return jsonify(products(c,grants,request.args.get('q',''),request.args.get('after',''),request.args.get('type',''),request.args.get('brand',''),request.args.get('model','')))
 
 @app.get('/api/c2/dashboard')
 def c2_dashboard():
@@ -149,6 +149,168 @@ def status_change():
     with db() as c:
         _,grants=authorize(c,token())
         return jsonify(status_workflow.status_write(c,token(),grants,request.get_json()))
+
+@app.get('/api/c2/tracker')
+def tracker_read():
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(tracker.read(c,token(),grants,request.args))
+
+@app.post('/api/c2/tracker')
+def tracker_write():
+    request.max_content_length=400_000
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(tracker.write(c,token(),grants,request.get_json()))
+
+@app.get('/api/c2/dispatch')
+def dispatch_read():
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(dispatch.read(c,token(),grants,request.args))
+
+@app.post('/api/c2/dispatch')
+def dispatch_write():
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(dispatch.write(c,token(),grants,request.get_json()))
+
+@app.get('/api/c2/allocated-receipts')
+def allocated_receipt_read():
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(allocated_receipts.read(c,token(),grants,request.args))
+
+@app.post('/api/c2/allocated-receipts')
+def allocated_receipt_write():
+    request.max_content_length=400_000
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(allocated_receipts.write(c,token(),grants,request.get_json()))
+
+@app.get('/api/c2/product-excel')
+def product_excel_download():
+    with db() as c:
+        _,grants=authorize(c,token())
+        file=product_excel.export(c,grants)
+    if file.getbuffer().nbytes>4_000_000:raise ValueError('Product workbook exceeds safe download limit.')
+    return send_file(file,download_name='Janshakti_Product_Master.xlsx',as_attachment=True,mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+@app.post('/api/c2/product-excel')
+def product_excel_upload():
+    request.max_content_length=4_100_000
+    file=request.files.get('file')
+    mode=request.form.get('mode')
+    if not file or not (file.filename or '').lower().endswith('.xlsx') or mode not in ('validate','apply','company-validate','company-apply'):
+        raise ValueError('Choose XLSX and validate or apply.')
+    with db() as c:
+        _,grants=authorize(c,token())
+        raw=file.stream.read(4_000_001)
+        if mode.startswith('company-'):return jsonify(company_master.process(c,token(),grants,raw,mode=='company-apply'))
+        return jsonify(product_excel.process(c,token(),grants,raw,mode=='apply'))
+
+@app.get('/api/c2/product-insights')
+def product_insights():
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(operations.product_insights(c,grants))
+
+@app.get('/api/c2/filter-values')
+def filter_values():
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(operations.filter_values(c,grants,request.args.get('page',''),request.args.get('field',''),request.args.get('q','')))
+
+@app.get('/api/c2/fabrication-master')
+def fabrication_master():
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(operations.fabrication_master(c,token(),grants,request.args))
+
+@app.get('/api/c2/dispatch-history')
+def dashboard_dispatch_history():
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(operations.recent_dispatch(c,grants,'Dashboard',request.args))
+
+@app.get('/api/c2/inventory-export')
+def inventory_export():
+    page=request.args.get('page','')
+    if page not in ('Dashboard','Stock Book'):raise ValueError('Invalid page')
+    fmt=request.args.get('format','')
+    with db() as c:
+        _,grants=authorize(c,token())
+        data=operations.inventory_export(c,grants,page,request.args,fmt)
+    if data.getbuffer().nbytes>4_000_000:raise ValueError('Export exceeds safe download size; narrow filters.')
+    return send_file(data,download_name='Janshakti-Inventory.'+fmt,as_attachment=True,mimetype='text/csv' if fmt=='csv' else 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+@app.get('/api/c2/master-lookup')
+def master_lookup():
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(operations.master_lookup(c,grants,request.args.get('page',''),request.args.get('q','')))
+
+@app.post('/api/c2/receive-free-batch')
+def receive_free_batch():
+    request.max_content_length=160_000
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(ws.receive_free_batch(c,token(),grants,request.get_json()))
+
+@app.get('/api/c2/inventory')
+def inventory_view():
+    page=request.args.get('page','Dashboard')
+    if page not in ('Dashboard','Stock Book'):raise ValueError('Invalid page')
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(operations.inventory(c,grants,page,request.args))
+
+@app.get('/api/c2/order-choices')
+def order_choices():
+    mode=request.args.get('mode')
+    if mode not in ('receipt','dispatch','tracker','pricing','workorder'):raise ValueError('Invalid choice mode')
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(operations.choices(c,grants,mode,request.args))
+
+@app.get('/api/c2/pricing')
+def pricing_read():
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(pricing.read(c,grants,request.args))
+
+@app.post('/api/c2/pricing')
+def pricing_write():
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(pricing.write(c,token(),grants,request.get_json()))
+
+@app.get('/api/c2/management-pricing')
+def management_pricing():
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(pricing.read(c,grants,request.args,True))
+
+@app.get('/api/c2/revision')
+def revision_read():
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(revisions.read(c,token(),grants,request.args))
+
+@app.post('/api/c2/revision')
+def revision_write():
+    request.max_content_length=1_000_000
+    data=request.get_json()
+    if not isinstance(data,dict) or type(data.get('apply')) is not bool:raise ValueError('Specify validation or apply.')
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(revisions.write(c,token(),grants,data,data['apply']))
+
+@app.get('/api/c2/fabrication-review')
+def fabrication_review():
+    with db() as c:
+        _,grants=authorize(c,token())
+        return jsonify(revisions.duplicates(c,token(),grants))
 
 @app.get('/api/c2/me')
 def workspace_me():

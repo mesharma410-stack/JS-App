@@ -50,9 +50,12 @@ class Master:
         self.ids={r['productId']:r for r in rows}
         self.models=defaultdict(list)
         self.names=defaultdict(list)
+        self.aliases=defaultdict(list)
         for p in rows:
             m=model_key(p['model'])
             if m: self.models[m].append(p)
+            alias=model_key(p.get('sourceModel',''))
+            if alias:self.aliases[alias].append(p)
             self.names[(words(p['description']),words(p['brand']))].append(p)
 
     def resolve(self,x):
@@ -64,9 +67,11 @@ class Master:
             if not p: return None,'Selected master is no longer active. Choose an active model.',''
             reason='Selected master model / stable record'
         else:
-            exact=self.models.get(m,[]) if m else []
+            exact=list({p['productId']:p for p in self.models.get(m,[])+self.aliases.get(m,[])}.values()) if m else []
             names=self.names.get((n,v),[]) if n and v else []
-            if len(exact)>1: return None,'Model matches multiple active master rows. Resolve duplicates first.',''
+            if len(exact)>1:
+                exact=[t for t in exact if n and v and words(t['description'])==n and words(t['brand'])==v]
+                if len(exact)!=1:return None,'Supplier model matches multiple products. Select exact equipment and vendor or the unique suffixed model.',''
             if len(exact)==1:
                 p=exact[0]
                 if names and all(t['productId']!=p['productId'] for t in names):
@@ -180,7 +185,7 @@ def validate(cur,grants,data):
     master=Master([])
     if can(grants,'Route: Bought Out'):
         cur.execute("""SELECT product_id AS "productId",equipment_name AS description,brand,model,
-            size_capacity AS size,product_type AS category FROM products WHERE active ORDER BY product_id LIMIT 10001""")
+            size_capacity AS size,product_type AS category,source_model AS "sourceModel" FROM products WHERE active ORDER BY product_id LIMIT 10001""")
         rows=cur.fetchall()
         if len(rows)>10000: raise ValueError('Master exceeds preview limit; use a filtered master service.')
         master=Master(rows)
